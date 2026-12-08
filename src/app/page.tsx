@@ -16,6 +16,8 @@ import { CharacterHeader } from '../components/CharacterHeader';
 import { ShopSection } from '../components/ShopSection';
 import { ResetCharacterModal } from '../components/ResetCharacterModal';
 
+export const dynamic = 'force-dynamic';
+
 export default async function DashboardPage() {
   const user = await getUser();
 

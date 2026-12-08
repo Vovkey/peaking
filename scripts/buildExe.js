@@ -2,49 +2,70 @@ const { execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs-extra');
 
+const zlib = require('zlib');
+
+const stage = path.resolve('.pkg-stage');
+const appDir = path.join(stage, 'app');
+
+function packDir(dir, outFile, meta) {
+  const entries = [];
+  const chunks = [];
+  let offset = 0;
+  (function walk(rel) {
+    for (const name of fs.readdirSync(path.join(dir, rel)).sort()) {
+      const relPath = path.join(rel, name);
+      const full = path.join(dir, relPath);
+      const st = fs.lstatSync(full);
+      if (st.isDirectory()) {
+        entries.push({ p: relPath, d: true });
+        walk(relPath);
+      } else if (st.isFile()) {
+        const data = fs.readFileSync(full);
+        entries.push({ p: relPath, o: offset, n: data.length, m: st.mode & 0o777 });
+        chunks.push(data);
+        offset += data.length;
+      }
+    }
+  })('');
+  const header = Buffer.from(JSON.stringify({ ...meta, entries }));
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(header.length);
+  fs.writeFileSync(outFile, zlib.gzipSync(Buffer.concat([len, header, ...chunks]), { level: 9 }));
+}
+
+function run(cmd) {
+  execSync(cmd, { stdio: 'inherit' });
+}
+
 async function build() {
-  console.log('1. Building Next.js Standalone...');
-  execSync('npx next build', { stdio: 'inherit' });
+  console.log('1. Generating Prisma client and building Next.js (standalone)...');
+  run('npx prisma generate');
+  run('npx next build');
 
-  console.log('2. Copying Standalone Files & Native Dependencies to dist/...');
-  fs.emptyDirSync('dist');
+  console.log('2. Assembling a self-contained bundle in .pkg-stage/ ...');
+  fs.emptyDirSync(stage);
+  fs.copySync('.next/standalone', appDir, { dereference: true });
+  for (const f of fs.readdirSync(appDir)) if (f.startsWith('.env')) fs.removeSync(path.join(appDir, f));
+  fs.copySync('.next/static', path.join(appDir, '.next', 'static'));
+  if (fs.existsSync('public')) fs.copySync('public', path.join(appDir, 'public'));
+  const buildId = fs.readFileSync(path.join(appDir, '.next', 'BUILD_ID'), 'utf8').trim();
+  packDir(appDir, path.join(stage, 'app.bin'), { buildId });
+  fs.removeSync(appDir);
+  fs.copySync('scripts/pkg-entry.js', path.join(stage, 'entry.js'));
+  fs.writeJsonSync(path.join(stage, 'package.json'), {
+    name: 'peaking-bundle',
+    version: '1.0.0',
+    bin: 'entry.js',
+    pkg: { assets: ['app.bin'] },
+  });
 
-  if (fs.existsSync('.next/standalone/server.js')) {
-    fs.copySync('.next/standalone/server.js', 'dist/server.js');
-  }
-  if (fs.existsSync('.next/standalone/.next')) {
-    fs.copySync('.next/standalone/.next', 'dist/.next');
-  }
-  if (fs.existsSync('.next/BUILD_ID')) {
-    fs.copySync('.next/BUILD_ID', 'dist/.next/BUILD_ID');
-  }
-  if (fs.existsSync('.next/static')) {
-    fs.copySync('.next/static', '.next/standalone/.next/static');
-    fs.copySync('.next/static', 'dist/.next/static');
-  }
-  if (fs.existsSync('public')) {
-    fs.copySync('public', '.next/standalone/public');
-    fs.copySync('public', 'dist/public');
-  }
-  if (fs.existsSync('prisma')) {
-    fs.copySync('prisma', '.next/standalone/prisma');
-    fs.copySync('prisma', 'dist/prisma');
-  }
-
-  const sharpSrc = '.next/standalone/node_modules/sharp';
-  if (fs.existsSync(sharpSrc)) {
-    fs.copySync(sharpSrc, 'dist/sharp');
-  }
-
-  console.log('3. Packaging into Linux Executable...');
-  execSync(
-    'npx --yes @yao-pkg/pkg scripts/pkg-entry.js --target node22-linux-x64 --output dist/peaking-linux',
-    { stdio: 'inherit' }
+  console.log('3. Packaging into a single Linux executable...');
+  fs.ensureDirSync('dist');
+  run(
+    'npx --yes @yao-pkg/pkg .pkg-stage --target node22-linux-x64 --output dist/peaking-linux'
   );
 
-  const ready =
-    fs.existsSync('dist/server.js') && fs.existsSync(path.join('dist/.next', 'BUILD_ID'));
-  console.log(` Built dist/peaking-linux (server.js & BUILD_ID ready: ${ready})`);
+  console.log('Built dist/peaking-linux (single file, no other files needed)');
 }
 
 build().catch((err) => {

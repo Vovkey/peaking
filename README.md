@@ -8,34 +8,46 @@ peaking is a habit tracker which helps you organize and achive youre daily goals
 
 ## Quickstart
 
-### 1. Prerequisites
-- **Node.js** (v20+ recommended) & **npm**
-- **PostgreSQL** running locally (or reachable via `DATABASE_URL`)
+## Run the prebuilt Linux executable
 
-### 2. Install Dependencies & Configure Environment
+Download `peaking-linux` from the latest [Release](../../releases/latest). It is a single file with everything built in, so you do **not** need Node.js. It runs on 64-bit Linux (x86-64) and needs a PostgreSQL database.
+
+### 1. Start a database
+
+The quickest way is Docker:
+
 ```bash
+docker run -d --name peaking-db \
+  -e POSTGRES_USER=peaking_user \
+  -e POSTGRES_PASSWORD=peaking_password \
+  -e POSTGRES_DB=peaking \
+  -p 5432:5432 postgres:16
+```
+
+If port 5432 is already taken, use `-p 5433:5432` and change `5432` to `5433` in the URLs below. If you already have your own PostgreSQL, skip this and use your own user, password and database name in the URLs.
+
+
+### 2. Create the tables (once)
+
+This step needs a clone of this repo, because the table definitions come from Prisma:
+
+```bash
+git clone https://github.com/Vovkey/peaking.git
+cd peaking
 npm install
+env DATABASE_URL="postgresql://peaking_user:peaking_password@localhost:5432/peaking" npx prisma db push
 ```
 
-Create a .env file in the project root with your real PostgreSQL connection details:
 
-```env
-DATABASE_URL="postgresql://<user>:<password>@localhost:5432/peaking"
-```
+### 3. Run it
 
-### 3. Push Database Schema & Run
-
-For local development:
 ```bash
-npx prisma db push
-npm run dev
+chmod +x peaking-linux
+env DATABASE_URL="postgresql://peaking_user:peaking_password@localhost:5432/peaking" PORT=3000 ./peaking-linux
 ```
 
-Or build and run the portable Linux executable (dist/peaking-linux):
-```bash
-npm run package
-chmod +x dist/peaking-linux
-DATABASE_URL="postgresql://<user>:<password>@localhost:5432/peaking" PORT=3000 ./dist/peaking-linux
-```
+Open http://localhost:3000.
 
-Open http://localhost:3000 in your browser.
+- On first launch it unpacks itself into `~/.cache/peaking` (about 70 MB). Set `PEAKING_HOME` to use another folder.
+- A default character is created automatically on first load, so no seeding is needed.
+- `DATABASE_URL` is required. Without it, the program prints a short help message and exits.

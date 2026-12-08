@@ -1,5 +1,5 @@
 node_modules
 .next
-node_modules/
-dist/prisma
-dist/sharp
+dist/
+.pkg-stage
+.env

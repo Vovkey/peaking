@@ -5,20 +5,27 @@ import { completeAction, failHabit, purchaseReward, Difficulty } from '../lib/ga
 import { revalidatePath } from 'next/cache';
 
 
-export async function getUser() {
-  const user = await prisma.user.findFirst({
-    include: {
-      habits: true,
-      tasks: true,
-      rewards: true,
-      purchases: {
-        orderBy: {
-          createdAt: 'desc',
-        },
-      },
+const userInclude = {
+  habits: true,
+  tasks: true,
+  rewards: true,
+  purchases: {
+    orderBy: {
+      createdAt: 'desc' as const,
     },
+  },
+};
+
+export async function getUser() {
+  const user = await prisma.user.findFirst({ include: userInclude });
+  if (user) return user;
+
+  return prisma.user.upsert({
+    where: { email: 'hero@adventure.com' },
+    update: {},
+    create: { email: 'hero@adventure.com', name: 'Adventurer' },
+    include: userInclude,
   });
-  return user;
 }
 
 export async function completeTaskAction(taskId: string, difficulty: Difficulty) {
